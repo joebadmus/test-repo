@@ -43,3 +43,9 @@ You should see `--timeout-keep-alive` and `620`, and one BackendConfig.
 **6. Note the time and leave a few minutes before Geoff starts.** The pods are new, and the load balancer takes a little while to pick up the new draining setting. Run the preflight check, then go.
 
 Paste me the diff from step 2 before you type `yes` if you want a second look.
+
+==
+
+```
+gcloud auth print-access-token | helm registry login -u oauth2accesstoken --password-stdin https://europe-west2-docker.pkg.dev
+```
