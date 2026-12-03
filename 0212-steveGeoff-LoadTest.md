@@ -66,7 +66,7 @@ Check the 6 workers still boot in the new revision (3 Dec revision: `sayt-ui-000
 gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="sayt-ui" AND resource.labels.revision_name="sayt-ui-00073-9qf" AND textPayload:"Booting worker"' --project=survey-assist-sandbox --freshness=1h --limit=20 --format='value(timestamp, textPayload)'
 ```
 
-Not tested yet. If it returns nothing, the message may not be in `textPayload`. Open Logs Explorer, filter on service `sayt-ui` and that revision, and search for "Booting worker".
+Tested 3 Dec: works as is. Two sets of "Booting worker with pid: 2" to "pid: 7" means both instances started all 6 workers.
 
 ### 3. Confirm the API and OTP are still as they were
 
@@ -86,7 +86,7 @@ Steve thinks the errors may partly have been because the config had only just be
 ### 5. Before the run (about 15 minutes before)
 
 - Check with Geoff that access codes are ready.
-- Post in the dev channel that sandbox is under load.
+- Dev channel notice: Geoff has posted it (not mine).
 - Follow section 2 of the watch sheet (`meeting/0112-loadtest-watch-sheet.md`): log in, get cluster credentials, run `./lt-before.sh`, open the dashboard.
 
 **Re-check nothing has moved since the changes** (someone may have applied or redeployed):
@@ -110,7 +110,19 @@ Expect both counts above 0 and roughly even. If one stays at 0, tell Geoff and n
 
 - Write down the start time when Geoff starts Locust.
 
-## The test plan agreed
+## Plan for today, agreed with Geoff (3 December, about 11:45)
+
+Replaces the original plan below. At most three runs today. Geoff doesn't want to run tests for the sake of it.
+
+1. **Run 1, start 11:50: 25 users, 10 minutes.** A retest of Monday's start-up burst, with the new setup. Check whether the login error comes back.
+2. **Run 2, if run 1 is clean: rerun Monday's test.** 25 users, then step up to 50 (Monday: 25 from the start, 50 after 10 minutes, 20 minutes in total). Shows the same test passes now we've made the changes.
+3. **Run 3, if run 2 is clean, likely this afternoon: sustained load at 25 users,** about 30 minutes. Before it, tell Steve it all looks good. Geoff suggested basing it on what was run last year.
+
+Geoff also mentioned a short 30-user burst as an option, but it isn't in the three.
+
+Geoff posts the dev channel message and generates the access codes for each run.
+
+## The test plan agreed (2 December, superseded)
 
 1. **A couple of 10-minute runs at 25 users**, with 8 searches per survey, to check it's consistent and error-free.
 2. **Then step up from 25 to 50 users** to find the pinch point. Steve expects that to be the API: 10 instances x concurrency 3 is 30 requests at once.
@@ -160,21 +172,25 @@ Expect both counts above 0 and roughly even. If one stays at 0, tell Geoff and n
 | ~10:20 | SAYT UI set to 2 instances. New revision `sayt-ui-00073-9qf`, serving 100% of traffic. Checked: `2 2`. |
 | ~10:20 | API checked: `10 10 3`. OTP checked: `5 5`. Unchanged. |
 | 10:24 | All checks confirmed (screenshot) |
+| 10:18:49 to 10:18:50 | SAYT UI instance 1: all 6 workers booted (pids 2 to 7) within a second |
+| 10:30:34 to 10:31:00 | SAYT UI instance 2: all 6 workers booted (pids 2 to 7), spread over about 26 seconds. Started about 12 minutes after the first, so count warm-up from 10:31. |
+| 10:36 | API `10 10 3`, OTP `5 5`, SAYT UI `2 2` re-checked: unchanged |
 | ~11:30 | Load test planned to start (about an hour of warm-up) |
 
 ## Checklist
 
 - [x] Vector store pinned to 2 pods, both Ready
 - [x] SAYT UI on 2 instances (`2 2`, revision `sayt-ui-00073-9qf`)
-- [ ] SAYT UI workers booting in the new revision ("Booting worker" in logs)
+- [x] SAYT UI workers booting in the new revision (12 lines, 6 per instance, last at 10:31)
 - [x] API (10/10/3) and OTP (5/5) confirmed unchanged
 - [ ] Access codes ready (Geoff)
-- [ ] Dev channel notice posted on the morning
+- [x] Dev channel notice posted (Geoff)
 - [ ] Re-check before the run: HPA 2/2, both pods Ready, SAYT UI `2 2` on `sayt-ui-00073-9qf`, API `10 10 3`, OTP `5 5`
 - [ ] `./lt-before.sh` snapshot taken, dashboard open
 - [ ] Both vector store pods taking traffic once load starts
 - [ ] Start time noted
-- [ ] Run 1: 25 users, 10 minutes
-- [ ] Run 2: 25 users, 10 minutes
-- [ ] Run 3: 25 then 50 users
+- [ ] Run 1 (11:50): 25 users, 10 minutes
+- [ ] Run 2: Monday's test again, 25 then 50 users
+- [ ] Tell Steve the results before run 3
+- [ ] Run 3: sustained 25 users, about 30 minutes (afternoon)
 - [ ] Results on Confluence, SA-1277 updated
