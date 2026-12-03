@@ -56,3 +56,7 @@ Step 2. Whenever I say "status" (or paste lines), read the latest output and rep
 3. For a CHECK, run one read-only drill-down for that minute (Cloud Logging for the load balancer, sayt-ui, survey-assist-api, API Gateway or firestore-otp-api, or kubectl for the vector store) and tell me the likely cause in one sentence, and whether it matches Monday's pattern (API 503 naming sayt.vector-store.internal, or sayt-ui ConnectTimeout to OTP).
 
 Note: fewer instances than expected in a minute is normal (an idle instance logs nothing). Only more than expected matters.
+
+
+gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03THH:MM:00Z" AND timestamp<="2026-12-03THH:MM:00Z"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.remoteIp)' | sort | uniq -c | sort -rn
+
