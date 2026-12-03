@@ -60,7 +60,13 @@ Check (expect `2 2`):
 gcloud run services describe sayt-ui --region=europe-west2 --project=survey-assist-sandbox --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'
 ```
 
-Check the 6 workers still boot in the new revision (look for "Booting worker" in the logs).
+Check the 6 workers still boot in the new revision (3 Dec revision: `sayt-ui-00073-9qf`). Expect about 12 lines, 6 per instance:
+
+```sh
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="sayt-ui" AND resource.labels.revision_name="sayt-ui-00073-9qf" AND textPayload:"Booting worker"' --project=survey-assist-sandbox --freshness=1h --limit=20 --format='value(timestamp, textPayload)'
+```
+
+Not tested yet. If it returns nothing, the message may not be in `textPayload`. Open Logs Explorer, filter on service `sayt-ui` and that revision, and search for "Booting worker".
 
 ### 3. Confirm the API and OTP are still as they were
 
@@ -77,12 +83,32 @@ Steve thinks the errors may partly have been because the config had only just be
 - Make the changes today, not just before the run.
 - Note the time of each change, so we can tell whether early errors line up with a fresh deploy.
 
-### 5. Before the run
+### 5. Before the run (about 15 minutes before)
 
-- Post in the dev channel that sandbox is under load.
 - Check with Geoff that access codes are ready.
-- Use the watch sheet (`meeting/0112-loadtest-watch-sheet.md`).
-- In the vector store terminal, check both pods take traffic.
+- Post in the dev channel that sandbox is under load.
+- Follow section 2 of the watch sheet (`meeting/0112-loadtest-watch-sheet.md`): log in, get cluster credentials, run `./lt-before.sh`, open the dashboard.
+
+**Re-check nothing has moved since the changes** (someone may have applied or redeployed):
+
+```sh
+kubectl get hpa,pods -n vector-store
+gcloud run services describe sayt-ui --region=europe-west2 --project=survey-assist-sandbox --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale", status.latestReadyRevisionName)'
+```
+
+Expect: HPA min 2, max 2, 2 pods `1/1 Running` with 0 restarts. SAYT UI `2 2 sayt-ui-00073-9qf`. Then re-run the step 3 commands: `10 10 3` and `5 5`.
+
+If the HPA is back to 1 to 2, run the step 1 patch again and wait for both pods to be Ready before starting. If the SAYT UI revision has changed, someone has deployed. Check the values again and the worker boot logs.
+
+**Once load starts, check both pods take traffic.** Each pod should log searches:
+
+```sh
+for p in $(kubectl get pods -n vector-store -l app=sayt-vector-store -o name); do echo "$p: $(kubectl logs $p -n vector-store --since=2m | grep -c 'request completed') searches in last 2 min"; done
+```
+
+Expect both counts above 0 and roughly even. If one stays at 0, tell Geoff and note the time.
+
+- Write down the start time when Geoff starts Locust.
 
 ## The test plan agreed
 
@@ -126,13 +152,28 @@ Steve thinks the errors may partly have been because the config had only just be
 - **After testing finishes:** put the sandbox API, OTP, UI and vector store back to normal, and close PR #204.
 - **OTP timeout:** only if the login error comes back.
 
+## Change log, 3 December
+
+| Time | Change |
+|---|---|
+| ~10:20 | Vector store HPA `sayt-vector-store-hpa` patched to min 2, max 2. New pod `sayt-vector-store-67549777b8-6xpgj` Ready after about 3m 44s. Existing pod `...-1259h` (18h old) unchanged. Both 1/1 Running, 0 restarts. CPU 0% of 50%. |
+| ~10:20 | SAYT UI set to 2 instances. New revision `sayt-ui-00073-9qf`, serving 100% of traffic. Checked: `2 2`. |
+| ~10:20 | API checked: `10 10 3`. OTP checked: `5 5`. Unchanged. |
+| 10:24 | All checks confirmed (screenshot) |
+| ~11:30 | Load test planned to start (about an hour of warm-up) |
+
 ## Checklist
 
-- [ ] Vector store pinned to 2 pods, both Ready
-- [ ] SAYT UI on 2 instances, workers booting
-- [ ] API (10/10/3) and OTP (5/5) confirmed unchanged
+- [x] Vector store pinned to 2 pods, both Ready
+- [x] SAYT UI on 2 instances (`2 2`, revision `sayt-ui-00073-9qf`)
+- [ ] SAYT UI workers booting in the new revision ("Booting worker" in logs)
+- [x] API (10/10/3) and OTP (5/5) confirmed unchanged
 - [ ] Access codes ready (Geoff)
 - [ ] Dev channel notice posted on the morning
+- [ ] Re-check before the run: HPA 2/2, both pods Ready, SAYT UI `2 2` on `sayt-ui-00073-9qf`, API `10 10 3`, OTP `5 5`
+- [ ] `./lt-before.sh` snapshot taken, dashboard open
+- [ ] Both vector store pods taking traffic once load starts
+- [ ] Start time noted
 - [ ] Run 1: 25 users, 10 minutes
 - [ ] Run 2: 25 users, 10 minutes
 - [ ] Run 3: 25 then 50 users
