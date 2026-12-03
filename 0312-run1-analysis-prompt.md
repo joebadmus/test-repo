@@ -57,6 +57,19 @@ Step 2. Whenever I say "status" (or paste lines), read the latest output and rep
 
 Note: fewer instances than expected in a minute is normal (an idle instance logs nothing). Only more than expected matters.
 
+===
+Here's a short reply you can send Geoff:
 
+> Zero errors is great news. I'll check the load balancer logs for any traffic that wasn't ours during the run, and see where the extra latency came from. Can you send me the start and end times?
+
+To check whether someone else was using sandbox, this counts requests by source IP during the run. Swap in the real times; UK time is UTC right now.
+
+```sh
 gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03THH:MM:00Z" AND timestamp<="2026-12-03THH:MM:00Z"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.remoteIp)' | sort | uniq -c | sort -rn
+```
+
+- **One IP with almost all the requests:** that's Geoff's Locust, so nobody else was on it.
+- **Other IPs with real numbers of requests:** someone else was using sandbox at the same time.
+
+If it was only Geoff, run the post-run prompt for that window. It shows which requests were slow and which layer added the time.
 
