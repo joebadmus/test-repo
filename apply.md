@@ -79,3 +79,27 @@ kubectl get backendconfig -n vector-store
 kubectl get hpa -n vector-store
 ```
 You should see `--timeout-keep-alive` and `620` in the args, `sayt-vector-store-backend-config` listed, and the HPA at min 2, max 2.
+
+
+====
+That's the conflict I expected, so the `--force-conflicts` fix applies. There are two conflicts:
+1. **Deployment `.spec.replicas`:** owned by `vpa-recommender`, the GKE autoscaling component that sets the pod count.
+2. **Autoscaler `.spec.minReplicas`:** owned by `kubectl-patch`, which is your manual pin to 2.
+
+Helm 4 won't overwrite settings another tool owns, so it stopped. Helm 3 would just have overwritten them.
+
+**Run the deploy with `--force-conflicts`** (from the repo root):
+```sh
+sed 's/--create-namespace/--create-namespace --force-conflicts/' helm/02-deploy.sh > /tmp/02-deploy-force.sh
+bash /tmp/02-deploy-force.sh ons-cicd-surveyassist infra-test-config 0.2.0
+```
+Type only `yes`. It's safe: Helm takes those two settings back, sets them to the chart values (1 pod, autoscaler 1 to 2), and you re-pin straight after.
+
+**Then:**
+```sh
+kubectl patch hpa sayt-vector-store-hpa -n vector-store --type merge -p '{"spec":{"minReplicas":2,"maxReplicas":2}}'
+kubectl get pods -n vector-store -w
+```
+Wait for both pods to be `1/1 Running`, then Ctrl+C, then run the three checks: keep-alive in the args, the BackendConfig exists, and the autoscaler is at 2/2.
+
+The failed attempt may have partly applied, for example the BackendConfig might already exist. That's fine, because this run applies everything again. Helm also handles upgrading after a failed revision on its own.
