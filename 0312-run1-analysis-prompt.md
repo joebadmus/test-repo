@@ -65,7 +65,7 @@ Here's a short reply you can send Geoff:
 To check whether someone else was using sandbox, this counts requests by source IP during the run. Swap in the real times; UK time is UTC right now.
 
 ```sh
-gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03THH:MM:00Z" AND timestamp<="2026-12-03THH:MM:00Z"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.remoteIp)' | sort | uniq -c | sort -rn
+gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03T12:15:00Z" AND timestamp<="2026-12-03T12:29:00Z"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.remoteIp)' | sort | uniq -c | sort -rn
 ```
 
 - **One IP with almost all the requests:** that's Geoff's Locust, so nobody else was on it.
