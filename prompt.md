@@ -1,40 +1,35 @@
-READ-ONLY: don't change, apply, deploy, patch or restart anything. Fix and rerun any command that fails on syntax.
+READ-ONLY: never change, apply, deploy, patch, scale or restart anything. Fix and rerun any command that fails on syntax.
 
-I need the root cause of ONE error in our GCP sandbox (project survey-assist-sandbox, region europe-west2, GKE cluster survey-assist-sandbox-cluster). At 2026-12-03 11:52:51 UTC a search failed. The chain: sayt-ui returned 502 <- API Gateway 503 <- survey-assist-api (Cloud Run) got a 503 calling the SAYT vector store at sayt.vector-store.internal (internal load balancer in front of 2 GKE pods, namespace vector-store, uvicorn app). Both pods were Ready with 0 restarts; the vector store was fixed at 2 pods, so it was NOT scaling.
+A load test just finished on GCP project survey-assist-sandbox (region europe-west2). My live monitor wrote one line per minute to the newest file in ~/loadtest/runs/ (live-*.log). Lines marked "=> OK" were clean; lines marked "=> CHECK:" list problems. The last lines may have a "=== TOTAL" summary.
 
-Hypotheses to test:
-A. Keep-alive mismatch: uvicorn closes idle connections after 5 s by default, but the internal load balancer reuses them for much longer, so it sends a request on a closed connection and returns 503. Signs: "upstream connect error", "disconnect/reset before headers", "connection termination", "connection reset" in the API's error text; nothing at all in the vector store pod logs for that request; uvicorn running without --timeout-keep-alive.
-B. The vector store itself returned 503 (overloaded or erroring). Signs: a 503 or error in the pod logs at that time.
-C. A timeout. Signs: "timeout" in the API's error text, or a long latency.
-D. Something else.
+Expected setup: sayt-ui 2 instances, survey-assist-api 10 (concurrency 3), firestore-otp-api 5, SAYT vector store on GKE (namespace vector-store) fixed at 2 pods. Path: Locust -> load balancer -> sayt-ui -> API Gateway -> survey-assist-api -> vector store (sayt.vector-store.internal). Login (/access, /check-access) goes sayt-ui -> firestore-otp-api. Targets: searches p95 <= 3 s, p99 <= 6 s, no errors.
 
-Run:
+Known patterns:
+- Search 502 at the UI = 503 from the vector store's internal load balancer, passed back through the API and API Gateway. If the API logged "503 Service Unavailable" from sayt.vector-store.internal and no pod logged the request, it's the keep-alive issue (fix in SA-1334, not deployed yet).
+- Login 503 = sayt-ui timing out (httpx.ConnectTimeout) connecting to OTP when many users log in at once.
+- Slow /access requests in the first minute = the start-up login burst. Expected.
+- 403s from non-test IPs = uptime checks or scanners. Ignore.
+- Cloud Run replacing an instance a few minutes after load stops is normal.
+- Vector store logs show as ERROR in Cloud Logging even when INFO; read the message.
 
-gcloud container clusters get-credentials survey-assist-sandbox-cluster --region=europe-west2 --project=survey-assist-sandbox
-
-# 1. Everything the API logged around the error, errors first
-gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="survey-assist-api" AND timestamp>="2026-12-03T11:52:45Z" AND timestamp<="2026-12-03T11:52:58Z" AND (severity>=WARNING OR httpRequest.status>=500 OR textPayload:"503" OR jsonPayload.message:"503" OR textPayload:"vector-store" OR jsonPayload.message:"vector-store")' --project=survey-assist-sandbox --limit=50 --format=json
-
-# 2. API Gateway at that moment
-gcloud logging read 'resource.type="apigateway.googleapis.com/Gateway" AND timestamp>="2026-12-03T11:52:45Z" AND timestamp<="2026-12-03T11:52:58Z" AND httpRequest.status>=500' --project=survey-assist-sandbox --limit=20 --format=json
-
-# 3. Vector store pod logs around that time (both pods), with timestamps
-for p in $(kubectl get pods -n vector-store -o name); do echo "== $p"; kubectl logs $p -n vector-store --timestamps --since-time=2026-12-03T11:52:40Z | awk '$1<="2026-12-03T11:53:05Z"' | grep -vE "GET /health|GET /ready|GET /live" | tail -40; done
-
-# 4. GKE events and pod state
-kubectl get pods -n vector-store -o wide
-gcloud logging read 'resource.type="k8s_cluster" AND jsonPayload.involvedObject.namespace="vector-store" AND timestamp>="2026-12-03T11:45:00Z" AND timestamp<="2026-12-03T12:00:00Z"' --project=survey-assist-sandbox --limit=50 --format='value(timestamp, jsonPayload.reason, jsonPayload.message)'
-
-# 5. How uvicorn is started (keep-alive setting) and the service/backend config
-kubectl get deploy -n vector-store -o yaml | grep -iE -A3 "command|args|uvicorn|keep.?alive|timeout"
-kubectl get svc,backendconfig -n vector-store -o yaml | grep -iE "backend-config|timeoutSec|drainingTimeoutSec|connectionDraining|neg"
-
-# 6. Did the vector store API receive any request between 11:52:50 and 11:52:52? (proves whether the failed request reached a pod)
-for p in $(kubectl get pods -n vector-store -o name); do echo "== $p"; kubectl logs $p -n vector-store --timestamps --since-time=2026-12-03T11:52:49Z | awk '$1<="2026-12-03T11:52:53Z"'; done
+Do this:
+1. Open the newest ~/loadtest/runs/live-*.log. Note the first and last minute, and every CHECK line.
+2. Get the run's overall numbers for the whole window (UTC):
+   gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="FROM" AND timestamp<="TO"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.status)' | sort | uniq -c
+   gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="FROM" AND timestamp<="TO" AND httpRequest.requestUrl:"business-activity-suggestions"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.latency)' | sed 's/s$//' | sort -n | awk '{a[NR]=$1} END{if(NR) printf "searches %d, p50 %.2fs, p95 %.2fs, p99 %.2fs, max %.2fs\n", NR, a[int(NR*.5)>0?int(NR*.5):1], a[int(NR*.95)>0?int(NR*.95):1], a[int(NR*.99)>0?int(NR*.99):1], a[NR]}'
+3. For each CHECK minute, find the cause. Look at that minute only, in this order, and stop when you find it:
+   - Load balancer errors: resource.type="http_load_balancer" AND httpRequest.status>=500 (show time, URL, statusDetails).
+   - API Gateway 5xx: resource.type="apigateway.googleapis.com/Gateway" AND httpRequest.status>=500.
+   - survey-assist-api: errors, warnings, anything mentioning vector-store.internal, "Shutting down" or "Started server".
+   - sayt-ui: ConnectTimeout, WORKER TIMEOUT, Booting worker, 5xx.
+   - firestore-otp-api: 429 or 5xx.
+   - Vector store: kubectl get pods -n vector-store, kubectl get events -n vector-store, and kubectl logs --timestamps for each pod around that minute.
+4. Check the vector store pods are still 2/2 Ready with 0 restarts.
 
 Reply in plain, simple English, short, no raw log dumps (quote at most 3 key lines):
 
-1. Verdict: which hypothesis (A, B, C or D) and how sure (confirmed / likely / unclear), in one sentence.
-2. Evidence: 3 bullets, the exact error text the API logged, whether the request reached a vector store pod, and the uvicorn keep-alive setting found.
-3. What's ruled out: one line.
-4. Fix if A: one line on what to change (e.g. uvicorn --timeout-keep-alive above the load balancer's idle timeout). If not A, one line on what to check next.
+**Summary:** one line, clean or not.
+**Numbers:** requests and errors by status; searches p50 / p95 / p99 / max against the targets.
+**Problems:** one bullet per CHECK minute: time, what users saw, which layer caused it, likely cause, and whether it matches a known pattern or is new. "None" if clean.
+**Health:** vector store pods and restarts; any Cloud Run instance replacements during the run.
+**Confirmed vs guess:** one line.
