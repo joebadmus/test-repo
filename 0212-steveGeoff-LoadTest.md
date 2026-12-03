@@ -1,0 +1,139 @@
+# Load test catch-up with Geoff and Steve, 2 December
+
+**Who:** Geoff, Steve, Joe
+**Transcript:** `meeting/0212-steveGeoff-LoadTest.txt`
+**Next run:** tomorrow morning, 3 December (Joe and Geoff)
+
+## The short version
+
+- We're in a good place. Yesterday's errors were minor, and that was extreme load. Last year's public test peaked at 8 logins a minute, not 25 in the same second.
+- **Agreed:** keep the vector store at a fixed 2 pods, and run the SAYT UI on 2 instances. Keep the API at 10 and OTP at 5.
+- **No code changes yet.** That includes the OTP timeout. First see if the login error happens again.
+- Next: a couple of 10-minute runs at 25 users to check they're consistent, then step up from 25 to 50 to find where it starts to struggle.
+
+## Config for the next run
+
+| Service | Yesterday (1 Dec) | Next run | Change needed? |
+|---|---|---|---|
+| SAYT vector store (GKE) | 1 pod, scales to 2 at 50% CPU | **Fixed 2 pods** | **Yes** (Joe) |
+| SAYT UI (Cloud Run) | 1 instance, 6 workers x 8 threads | **2 instances**, 6 workers x 8 threads each | **Yes** (Joe) |
+| Survey Assist API | 10 fixed, concurrency 3 | Same | No, keep as is |
+| Firestore OTP | 5 fixed, concurrency 3 | Same | No, keep as is |
+| OTP connect timeout in the UI | About 5 s | Same | No, not until we see the error again |
+
+**Don't revert the API and OTP yet.** They stay at the load test config until testing is finished. That also means **don't apply the sandbox plan** that came from today's Themes merge.
+
+## My actions before the next run
+
+### 1. Vector store: fixed 2 pods
+
+The SA-1334 fix (draft PR #206) is **not** deployed for this run. It gets tested separately, so tomorrow's load test isn't affected.
+
+**Pin it to 2 pods** (sandbox only, for the test):
+
+```sh
+kubectl get hpa -n vector-store
+kubectl patch hpa sayt-vector-store-hpa -n vector-store --type merge -p '{"spec":{"minReplicas":2,"maxReplicas":2}}'
+```
+
+Use the HPA name the first command shows, if it's different.
+
+**Check both pods are Running and Ready** (the second one takes about 1.5 minutes, because it needs a new node):
+
+```sh
+kubectl get hpa,pods -n vector-store
+```
+
+Any later Helm deploy puts it back to 1 to 2, so run the patch again after any redeploy.
+
+### 2. SAYT UI: 2 instances
+
+In Terraform, sandbox's SAYT UI shares its instance setting with the survey UI, Themes and genie. So change only the SAYT UI, by hand:
+
+```sh
+gcloud run services update sayt-ui --min-instances=2 --max-instances=2 --region=europe-west2 --project=survey-assist-sandbox
+```
+
+Check (expect `2 2`):
+
+```sh
+gcloud run services describe sayt-ui --region=europe-west2 --project=survey-assist-sandbox --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'
+```
+
+Check the 6 workers still boot in the new revision (look for "Booting worker" in the logs).
+
+### 3. Confirm the API and OTP are still as they were
+
+```sh
+gcloud run services describe survey-assist-api --region=europe-west2 --project=survey-assist-sandbox --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale", spec.template.spec.containerConcurrency)'
+gcloud run services describe firestore-otp-api --region=europe-west2 --project=survey-assist-sandbox --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale")'
+```
+
+Expect `10 10 3` and `5 5`.
+
+### 4. Leave time to warm up
+
+Steve thinks the errors may partly have been because the config had only just been applied. Last year, services sometimes needed warming up before they took load. So:
+- Make the changes today, not just before the run.
+- Note the time of each change, so we can tell whether early errors line up with a fresh deploy.
+
+### 5. Before the run
+
+- Post in the dev channel that sandbox is under load.
+- Check with Geoff that access codes are ready.
+- Use the watch sheet (`meeting/0112-loadtest-watch-sheet.md`).
+- In the vector store terminal, check both pods take traffic.
+
+## The test plan agreed
+
+1. **A couple of 10-minute runs at 25 users**, with 8 searches per survey, to check it's consistent and error-free.
+2. **Then step up from 25 to 50 users** to find the pinch point. Steve expects that to be the API: 10 instances x concurrency 3 is 30 requests at once.
+3. **Later:** a longer run at 25 users (Steve mentioned up to an hour) for sustained load.
+4. **If errors show up after a config change and then stop:** note it. It means we need to wait a bit after any apply before load goes on.
+
+## What was discussed
+
+**Steve's tests this morning** (no config changes):
+- 25 access codes, 25 users at once, with 6 searches per survey, then 8. No errors.
+- Left it running for about 10 more minutes during stand-up. About 100 surveys, no errors.
+- His theory is that yesterday's errors came from starting the test too soon after the new config went in, or that services needed warming up. He'll ask Ethan whether they saw this last year.
+
+**Yesterday's errors (recap):**
+- **1 login error at the start:** the SAYT UI timed out (the 5 second handshake) connecting to OTP.
+- **7 search errors from the vector store:** 5 before we went to 50 users, when the pod scaled down. 2 after, while it scaled up again.
+
+**Vector store:** agreed to keep it fixed at 2 pods rather than scaling. Steve and Geoff were both happy. Two pods should comfortably handle 25 users a second.
+
+**OTP timeout:** Geoff suggested raising it from 5 to 10 seconds as a cheap buffer. Steve wants to **reproduce it a couple of times before changing any code**, so that's on hold.
+- A login error matters less than a search error. The user just clicks login again.
+- A search error disables the search box and the user has to refresh.
+
+**API:** this will be the next bottleneck at 50 users. Keep it at 10 for now.
+
+**SAYT UI on 2 instances:** Steve's point was resilience, not load. Over a two-week public test, if GCP kills the only UI instance, nobody can get in until a new one starts. Cost isn't a concern for two weeks. Agreed to test with 2 from the start.
+
+**Retries:** Geoff noted that with retries, a dead pod would just be retried and succeed. We're not changing code for that now.
+
+## For later (not before the next run)
+
+- **If the next runs are clean, these become the preprod and public test settings:**
+  - Vector store: fixed 2 pods.
+  - SAYT UI: 2 instances.
+  - API: 10 instances, concurrency 3.
+  - OTP: 5 instances.
+- **Terraform:** give the SAYT UI its own instance settings, so it can be 2 without changing the other UIs. Then put all of this into the preprod config (SA-1278 / SA-1280).
+- **SA-1334 (draft PR #206):** test it in sandbox separately (remove a pod under load), then mark it ready.
+- **After testing finishes:** put the sandbox API, OTP, UI and vector store back to normal, and close PR #204.
+- **OTP timeout:** only if the login error comes back.
+
+## Checklist
+
+- [ ] Vector store pinned to 2 pods, both Ready
+- [ ] SAYT UI on 2 instances, workers booting
+- [ ] API (10/10/3) and OTP (5/5) confirmed unchanged
+- [ ] Access codes ready (Geoff)
+- [ ] Dev channel notice posted on the morning
+- [ ] Run 1: 25 users, 10 minutes
+- [ ] Run 2: 25 users, 10 minutes
+- [ ] Run 3: 25 then 50 users
+- [ ] Results on Confluence, SA-1277 updated
