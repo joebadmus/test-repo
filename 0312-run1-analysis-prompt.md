@@ -97,3 +97,8 @@ A reply for Geoff:
 
 ==
 Good run. Searches were p95 1.26 s and p99 1.67 s, well inside target and better than Monday. The slowest requests were all the login page in the first couple of seconds, when everyone logged in at once. The 403s didn't come from your Locust, they look like uptime checks or a scanner. I'm just confirming which.
+
+
+```
+gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="survey-assist-api" AND timestamp>="2026-12-03T11:52:45Z" AND timestamp<="2026-12-03T11:53:00Z"' --project=survey-assist-sandbox --limit=50 --format='value(timestamp, textPayload, jsonPayload.message)'
+```
