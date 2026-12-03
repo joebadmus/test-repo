@@ -49,3 +49,33 @@ Paste me the diff from step 2 before you type `yes` if you want a second look.
 ```
 gcloud auth print-access-token | helm registry login -u oauth2accesstoken --password-stdin https://europe-west2-docker.pkg.dev
 ```
+
+====
+It didn't deploy. Nothing changed in sandbox, so it's still in its earlier state.
+
+**What happened:** at the "Type 'yes' to continue" prompt, the next commands got pasted in instead of `yes`. The script only accepts `yes`, so it printed "Deployment aborted". Your checks confirm it:
+- The args have no `--timeout-keep-alive`.
+- There's no BackendConfig.
+- The autoscaler patch said "no change", so it's still pinned at 2.
+
+**The good news:** chart 0.2.0 was pushed to Artifact Registry (the digest line at the top). So you can skip the build and deploy that version directly. That also avoids pushing the same version twice.
+
+**Run it again, and type only `yes` at the prompt:**
+```sh
+bash ./helm/02-deploy.sh ons-cicd-surveyassist infra-test-config 0.2.0
+```
+
+**Then, one at a time:**
+```sh
+kubectl patch hpa sayt-vector-store-hpa -n vector-store --type merge -p '{"spec":{"minReplicas":2,"maxReplicas":2}}'
+kubectl get pods -n vector-store -w
+```
+The watch only works on one resource type, which is why `hpa,pods -w` errored. Wait until both pods are `1/1 Running`, then Ctrl+C.
+
+**Then check:**
+```sh
+kubectl get deploy -n vector-store -o jsonpath='{.items[0].spec.template.spec.containers[0].args}'; echo
+kubectl get backendconfig -n vector-store
+kubectl get hpa -n vector-store
+```
+You should see `--timeout-keep-alive` and `620` in the args, `sayt-vector-store-backend-config` listed, and the HPA at min 2, max 2.
