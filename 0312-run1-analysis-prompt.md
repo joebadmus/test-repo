@@ -95,3 +95,5 @@ A reply for Geoff:
 
 > Checked, nobody else was on it. 99.6% of requests came from your Locust, and the rest were Google uptime checks and one scanner. So the latency came from the test itself. I'm checking which requests were slow now.
 
+==
+Good run. Searches were p95 1.26 s and p99 1.67 s, well inside target and better than Monday. The slowest requests were all the login page in the first couple of seconds, when everyone logged in at once. The 403s didn't come from your Locust, they look like uptime checks or a scanner. I'm just confirming which.
