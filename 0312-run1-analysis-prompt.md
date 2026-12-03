@@ -73,3 +73,25 @@ gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-
 
 If it was only Geoff, run the post-run prompt for that window. It shows which requests were slow and which layer added the time.
 
+
+
+===
+
+- **155.190.60.38, 14,623 requests:** that's Geoff's Locust. It's 99.6% of the traffic.
+- **The 34.x and 35.x addresses, 4 to 20 requests each:** Google Cloud addresses. That pattern is most likely uptime checks pinging the site about once a minute, not people.
+- **185.213.174.141, 1 request:** an internet scanner.
+
+So the higher latency came from the test itself. These two commands show how slow the searches were against the targets, and which requests were slowest:
+
+```sh
+gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03T12:15:00Z" AND timestamp<="2026-12-03T12:29:00Z" AND httpRequest.requestUrl:"business-activity-suggestions"' --project=survey-assist-sandbox --limit=50000 --format='value(httpRequest.latency)' | sed 's/s$//' | sort -n | awk '{a[NR]=$1} END{printf "searches %d, p50 %.2fs, p95 %.2fs, p99 %.2fs, max %.2fs\n", NR, a[int(NR*.5)], a[int(NR*.95)], a[int(NR*.99)], a[NR]}'
+```
+
+```sh
+gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-03T12:15:00Z" AND timestamp<="2026-12-03T12:29:00Z"' --project=survey-assist-sandbox --limit=50000 --format='value(timestamp, httpRequest.latency, httpRequest.status, httpRequest.requestUrl)' | awk -F'\t' '{l=$2; sub(/s$/,"",l); print l+0"\t"$1"\t"$4}' | sort -rn | head -10
+```
+
+A reply for Geoff:
+
+> Checked, nobody else was on it. 99.6% of requests came from your Locust, and the rest were Google uptime checks and one scanner. So the latency came from the test itself. I'm checking which requests were slow now.
+
