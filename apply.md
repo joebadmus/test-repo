@@ -11,3 +11,9 @@ These are the changes made to sandbox for today's load test:
 | Keep-alive (uvicorn) | 5 s | 620 s | Stops the random 503 when the load balancer reuses a closed connection |
 
 The API (10 instances, concurrency 3) and OTP (5 instances) haven't changed since Monday's load test setup.
+
+
+
+```
+kubectl patch hpa sayt-vector-store-hpa -n vector-store --type merge -p '{"spec":{"minReplicas":2,"maxReplicas":2}}'
+```
