@@ -1,14 +1,35 @@
-# Test 5 page: infrastructure additions
-
-Each block says where it goes on Geoff's "Test 5 - 25 users, 0-3s think time, 10 mins" page. Copy the text under "Paste".
+How to use this: it's the whole Test 5 page, top to bottom, with Geoff's content kept as it is and the infrastructure parts filled in. Anything in **[SCREENSHOT: ...]** or **[ATTACHMENT: ...]** is a placeholder: insert that image or file there and delete the placeholder line. Everything below the line is the page.
 
 ---
 
-## 1. Infrastructure changes (replace the existing table)
+# Test 5 - 25 users, 0-3s think time, 10 mins
 
-**Where:** the "Infrastructure changes" table under Config.
+## Description
 
-**Paste:**
+When we ran a similar test (Test 4) we saw 2 categories of failures - one against the OTP service and a few more against the vector store. Since then things have seemed stable with adhoc tests seeing no errors.
+
+We will be making one change to the vector store pod counts, where we will have 2 instance running opposed to the 1 - 2 scaling we had in place previously.
+
+We want to rerun this a few times to ensure stability for bursts of users.
+
+## Config
+
+```
+host = https://sayt.sandbox.survey-assist.gcp.onsdigital.uk
+
+users = 25
+spawn-rate = 25
+run-time = 10m
+stop-timeout = 2m
+suggestion-pause-min = 0
+suggestion-pause-max = 3
+suggestion-count-min = 8
+suggestion-count-max = 8
+wait-time-min = 0
+wait-time-max = 3
+```
+
+## Infrastructure changes
 
 | Setting | Test 4 | Test 5, runs 1 and 2 | Test 5, run 3 |
 |---|---|---|---|
@@ -22,23 +43,53 @@ Each block says where it goes on Geoff's "Test 5 - 25 users, 0-3s think time, 10
 
 The run 3 changes were deployed to sandbox at 15:26 (SA-1334, Helm chart 0.2.0). The vector store and SAYT UI changes for runs 1 and 2 were made by hand at about 10:20, an hour before the first run, to give the services time to warm up.
 
----
+### Setup for the other services (same as Test 4)
 
-## 2. Run 3 heading (replace "to add further information")
+| Service | Setup |
+|---|---|
+| Survey Assist API | 1 CPU, 2Gi memory |
+| Survey Assist API max instance | 10 |
+| Survey Assist API concurrency per instance | 3 |
+| OTP service min/max | 5/5 |
+| SAYT UI processes | 6 workers x 8 threads (Steve's change) |
 
-**Where:** the "Run 3" line under Evidence.
+## Outcome
 
-**Paste:**
+### Evidence
 
-Run 3 - After deploying the vector store fix (SA-1334) at 15:26. It adds a shutdown delay and connection draining, so a pod finishes its requests before it's removed (the Test 4 failures), and a longer keep-alive to fix the 502 from run 1.
+**Run 1**
 
----
+**[ATTACHMENT: Locust report for run 1, "Locust_2026-1... uk.html, 03 Dec 2026 12:33 PM". Already on the page, keep it.]**
 
-## 3. What the infrastructure logs showed (new section)
+**[SCREENSHOT: SAYT load testing dashboard, Load balancer panel "4xx and 5xx per second", time range 11:45 to 12:05 UTC. Shows the single 502 at 11:52.]**
 
-**Where:** under the Results table, before Summary. Heading: "What the infrastructure logs showed".
+**Run 2 - after making the logging changes to locust**
 
-**Paste:**
+**[ATTACHMENT: Locust report for run 2, "Locust_2026-1... 1).html, 03 Dec 2026 12:34 PM". Already on the page, keep it.]**
+
+**Run 3 - After making changes to infra, addressing the 502 keep alive mismatch and the delayed shutdown, deployed at 15:26 (SA-1334): a 20 s shutdown delay, 30 s connection draining and a 620 s keep-alive. Full details in the Infrastructure changes table.**
+
+**[ATTACHMENT: Locust report for run 3, "Locust_2026-1... uk.html, 03 Dec 2026 03:58 PM". Already on the page, keep it.]**
+
+**[SCREENSHOT: SAYT load testing dashboard, Load balancer panels (requests per second, latency p50 / p95 / p99, 4xx and 5xx per second), time range 15:40 to 16:05 UTC. Shows steady latency and no 5xx.]**
+
+**[SCREENSHOT: SAYT load testing dashboard, Vector store panels (pods running, CPU per pod), time range 15:40 to 16:05 UTC. Shows a flat 2 pods with no restarts.]**
+
+**[SCREENSHOT: SAYT load testing dashboard, Cloud Run instance count for the API and OTP, time range 15:40 to 16:05 UTC. Shows the API at 10 and OTP at 5.]**
+
+### Results
+
+| Measure | Final run | Pass/Fail | Notes |
+|---|---|---|---|
+| Successful journey completions | 355 | | |
+| Request failure rate total (requests/failures) | 14555/0 | Pass | |
+| Request failure rate SAYT (requests/failures) | 2840/0 | Pass | |
+| Response time total : p50 / p95 / p99 | 73/910/1300 | Pass | |
+| Response time SAYT : p50 / p95 / p99 | 700/1300/1700 | Pass | |
+| Completed journeys per minute | ~35 | | |
+| Requests per second (avg) | 22.69 | | |
+
+### What the infrastructure logs showed
 
 Locust shows what the test saw. These come from the load balancer and service logs for the same runs, and confirm where each error came from.
 
@@ -56,13 +107,17 @@ Locust shows what the test saw. These come from the load balancer and service lo
 
 **Nobody else was using sandbox:** in run 2, 99.6% of requests came from Locust. The rest were Google uptime checks and internet scanners blocked by Cloud Armor.
 
----
+## Summary
 
-## 4. Follow up (replace "Updates to infra (needs update)")
+We had seen a small amount of errors on the first run (2 response codes of 0, and 1 502 ).
 
-**Where:** the "Follow up" section.
+Digging into this the initial '0' response codes we got were between locust and SAYT UI - this may have been problems on the locust/laptop end, however the logs were hiding the actual issue so we made a change to the locust to print the errors.
 
-**Paste:**
+The 502 looked to be caused by a keep alive mismatch with the load balancer. A fix for this is proposed in the helm chart.
+
+We then reran the test with the same setup (and tweaked locust logging). On the second run there were no errors. we then decided to make the proposed change to the helm chart and the shutdown delay effecting the failures from Test 4 and do another run.
+
+## Follow up
 
 **Updates to infra:**
 
@@ -73,28 +128,3 @@ Locust shows what the test saw. These come from the load balancer and service lo
 - Sandbox goes back to its normal settings once load testing is finished.
 
 **Results after the changes:** 0 errors in run 3. We then reran the Test 4 scenario (25 then 50 users) with the same changes, also with 0 errors, compared with 8 in Test 4. See the next page.
-
----
-
-## 5. Screenshots to add
-
-From the **SAYT load testing** dashboard in Cloud Monitoring (`survey-assist-sandbox`). Set the time range to the run's window before taking each one.
-
-| Screenshot | Panel | Time range (UTC) | Where on the page | What it shows |
-|---|---|---|---|---|
-| Run 1 errors | Load balancer: "4xx and 5xx per second" | 11:45 to 12:05 | Under Run 1 | The single 502 at 11:52 |
-| Run 3 load balancer | Load balancer: requests, latency p50 / p95 / p99, and 4xx and 5xx | 15:40 to 16:05 | Under Run 3 | Steady latency, no 5xx |
-| Run 3 vector store | Vector store: pods running and CPU per pod | 15:40 to 16:05 | Under Run 3 | Flat at 2 pods, no restarts |
-| Run 3 API and OTP | Cloud Run: instance count for the API and OTP | 15:40 to 16:05 | Under Run 3 | API at 10, OTP at 5, nothing replaced |
-
-Run 2 doesn't need screenshots. It's the same as run 3, and the Locust report covers it.
-
-Don't use the terminal photos. If you want the report text on the page, paste it as a code block instead (`~/loadtest/runs/report-20261203-1545.txt` on the Jamf machine, for run 3).
-
----
-
-## 6. If the 25 then 50 run goes on this page instead
-
-Geoff planned a new page for it. If it ends up here, add it as "Run 4" with this:
-
-Run 4 - Test 4 scenario again (25 then 50 users, 20 mins), 16:27 to 16:50, after the run 3 changes. 0 errors, compared with 8 in Test 4. Searches p50 / p95 / p99: 0.79 / 1.45 / 1.81 s at the load balancer (Test 4: 0.84 / 1.5 / 2.1 s). Vector store 2 of 2 pods, no restarts. API stayed at 10 instances with no errors or queueing.
