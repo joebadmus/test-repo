@@ -89,24 +89,11 @@ The run 3 changes were deployed to sandbox at 15:26 (SA-1334, Helm chart 0.2.0).
 | Completed journeys per minute | ~35 | | |
 | Requests per second (avg) | 22.69 | | |
 
-### What the infrastructure logs showed
+### What caused the run 1 errors
 
-Locust shows what the test saw. These come from the load balancer and service logs for the same runs, and confirm where each error came from.
+**The 2 "status 0" login failures:** the load balancer logged 330 login requests during run 1, all successful. The 2 failed requests never reached GCP, so the problem was between Locust and the load balancer (the laptop or the network), not the service.
 
-| | Run 1 (11:50) | Run 2 (12:15 to 12:29) | Run 3 (15:45 to 15:58) |
-|---|---|---|---|
-| Errors at the load balancer | 1 x 502 on search | 0 | 0 |
-| Searches p50 / p95 / p99 | Not recorded | 0.66 / 1.26 / 1.67 s | 0.68 / 1.28 / 1.63 s |
-| Vector store | 2 of 2 pods, no restarts | 2 of 2 pods, no restarts | 2 of 2 pods, no restarts |
-| API and OTP errors | None | None | None |
-| OTP load spread over 5 instances | Even | Even | Even |
-
-**The 2 "status 0" login failures (run 1):** the load balancer logged 330 login requests during run 1, all successful. The 2 failed requests never reached GCP, so the problem was between Locust and the load balancer (the laptop or the network), not the service.
-
-**The 502 (run 1, 11:52:51):** the API got a 503 from the vector store's internal load balancer, and passed it back to the user as a 502. Both vector store pods were healthy, and neither logged the request, so it never reached a pod. The cause was a keep-alive mismatch. The vector store closed idle connections after 5 s, but the load balancer reuses them for up to 600 s, so now and then it sent a request down a connection that had just closed. The one unexplained error in Test 4 (16:33) was most likely the same thing. Run 3 raised the keep-alive to 620 s.
-
-**Nobody else was using sandbox:** in run 2, 99.6% of requests came from Locust. The rest were Google uptime checks and internet scanners blocked by Cloud Armor.
-
+**The 502 at 11:52:51:** the API got a 503 from the vector store's internal load balancer, and passed it back to the user as a 502. Both vector store pods were healthy, and neither logged the request, so it never reached a pod. The cause was a keep-alive mismatch. The vector store closed idle connections after 5 s, but the load balancer reuses them for up to 600 s, so now and then it sent a request down a connection that had just closed. The one unexplained error in Test 4 (16:33) was most likely the same thing. Run 3 raised the keep-alive to 620 s.
 ## Summary
 
 We had seen a small amount of errors on the first run (2 response codes of 0, and 1 502 ).
