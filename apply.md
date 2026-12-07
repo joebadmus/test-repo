@@ -39,3 +39,39 @@ The API (10 instances, concurrency 3) and OTP (5 instances) haven't changed sinc
 - The vector store fixes are in sandbox, and the PR is ready for review.
 - If the settings hold, they become the preprod and public test settings.
 - Results are on Geoff's Confluence page.
+
+====
+  quick check
+===
+  These are read-only, so they're safe to run on the Jamf machine any time before 9.
+
+```sh
+P=survey-assist-sandbox
+gcloud container clusters get-credentials survey-assist-sandbox-cluster --region=europe-west2 --project=$P
+
+# Vector store: HPA min/max 2, 2 pods Running 1/1, no recent restarts
+kubectl get hpa,pods -n vector-store
+
+# Keep-alive 620 and pull policy Always still there (after Rupert's restart)
+kubectl get deploy sayt-vector-store -n vector-store -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.containers[0].imagePullPolicy}{"\n"}'
+
+# Cloud Run: min instances, max instances and concurrency
+for s in sayt-ui survey-assist-api firestore-otp-api; do
+  echo "== $s"
+  gcloud run services describe $s --region=europe-west2 --project=$P \
+    --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale", spec.template.spec.containerConcurrency)'
+done
+```
+
+Here's what you should see:
+- **HPA:** min 2, max 2, with 2 pods Running 1/1.
+- **Args:** end with `--timeout-keep-alive 620`, and the pull policy is `Always`.
+- **sayt-ui:** 2 2 (concurrency can be anything).
+- **survey-assist-api:** 10 10 3.
+- **firestore-otp-api:** 5 5 3.
+
+If the HPA shows min 1, Rupert's restart or a deploy has reset it. Re-pin it and wait for both pods to be Running:
+
+```sh
+kubectl patch hpa sayt-vector-store-hpa -n vector-store -p '{"spec":{"minReplicas":2,"maxReplicas":2}}'
+```
