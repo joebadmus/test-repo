@@ -1,10 +1,21 @@
-P=survey-assist-sandbox
+Yes, the sandbox load testing in SA-1277 is done. I'd close the ticket once sandbox is back to its normal settings and the results are on Confluence. If the team wants a stress test or the search-only test, raise a new ticket for that rather than keep this one open.
 
-# Anything at the load balancer that wasn't a normal response, 10:08:30 to 10:10
-gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-07T10:08:30Z" AND timestamp<="2026-12-07T10:10:00Z" AND (httpRequest.status>=400 OR jsonPayload.statusDetails!="response_sent_by_backend")' --project=$P --format='table(timestamp,httpRequest.remoteIp,httpRequest.requestUrl,httpRequest.status,jsonPayload.statusDetails)'
+**Comment for SA-1277:**
 
-# Requests per second in that window, to see if traffic from Geoff dipped
-gcloud logging read 'resource.type="http_load_balancer" AND timestamp>="2026-12-07T10:08:40Z" AND timestamp<="2026-12-07T10:09:10Z"' --project=$P --limit=2000 --format='value(timestamp)' | cut -c12-19 | sort | uniq -c
+Written for: the team reading the Jira ticket.
 
-# The 09:58 vector store warning in the API
-gcloud logging read 'resource.type="cloud_run_revision" AND resource.labels.service_name="survey-assist-api" AND timestamp>="2026-12-07T09:58:00Z" AND timestamp<="2026-12-07T09:59:30Z" AND severity>=WARNING' --project=$P --format='value(timestamp,severity,textPayload,jsonPayload.message)'
+> Sandbox load testing is complete. With the vector store fixed at 2 pods, SAYT UI on 2 instances and the SA-1334 fixes, we had 0 errors at 25 and 50 users (3 Dec) and a clean 60-minute run at 25 users with realistic pacing (7 Dec). Searches stayed well within target throughout (p95 under 1.5 s). Results are on Confluence. Remaining: put sandbox back to its normal settings, then close. Any stress or search-only testing will go in a new ticket if needed.
+
+**Stand-up update, ticket by ticket:**
+
+| Ticket | Update | Next |
+|---|---|---|
+| **SA-1277** Sandbox load testing | The 60-minute run with Geoff this morning was clean: no errors on our side, searches well within target. The only failures came from a short connection blip on Geoff's laptop. That's the last sandbox test | Write up, put sandbox back to normal, close |
+| **SA-1334** Vector store scale-down fixes | In sandbox and held up through all the runs since Thursday. PR is with Rupert for review | Merge once approved |
+| **SA-1279** Preprod sizing | PR approved but has the old settings | Update to the agreed settings. Don't apply until preprod functional testing is done |
+| **SA-1280** Preprod sanity run | Not started | After functional testing, if the team wants it |
+| **SA-1328** Vector store log severity | Still blocked on the embed-core release | Check with Charlie |
+| **SA-1127** Themes key | Merged. Sandbox apply held for load testing | Apply now that testing is finished |
+| **Rupert's GKE pipeline PR** | Reviewed and agreed a simpler image check with him | He's testing it with two pods |
+
+**To raise:** does the team want a stress test before the public test, or are we happy with where sandbox is?
