@@ -33,3 +33,36 @@ If you have a second code, do it again but type slowly, with a short pause after
 Don't share the HAR files, as they contain your answers and possibly login details. Delete them when you're done.
 
 Send me the three numbers from each run, and I'll help you work out a limit that also allows for people sharing an IP.
+
+
+
+====
+Yes, it's in a GCP bucket. For this test you may not need a code at all, though: sandbox also accepts email and password.
+
+**Easiest: email and password**
+
+If you have a sandbox account for the SAYT page, log in at `https://sayt.sandbox.survey-assist.gcp.onsdigital.uk/login`. The survey itself is the same, so the numbers are still good.
+
+**Otherwise: get a code from the bucket**
+
+In the Google Cloud console, open project `survey-assist-sandbox`, go to **Cloud Storage**, then bucket `survey-assist-sandbox-cloud-run-services`, then folder `firestore-otp-cli`. Open the newest file.
+
+Or run this on the Jamf laptop to list the files, newest last:
+
+```bash
+gcloud storage ls -l "gs://survey-assist-sandbox-cloud-run-services/firestore-otp-cli/**" | grep gs:// | sort -k2
+```
+
+Then show the last few rows of the newest one:
+
+```bash
+gcloud storage cat "gs://PASTE_THE_FILE_PATH_HERE" | tail -5
+```
+
+Each row has an ID and either a passcode or a full login link. Enter the ID and passcode at `/access` on the same site, or just open the link.
+
+- **Pick a row near the bottom.** Geoff's load tests probably used codes from the top, and a code stops working once its survey is completed.
+- **If none of them work,** the codes have probably expired or been replaced. Ask Geoff for a spare, as he made the load test ones.
+- **Don't generate a new batch yourself.** That means wiping the existing codes first, which could lock other people out.
+
+I found the bucket and folder in our Terraform, but I can't see what's in there from here.
