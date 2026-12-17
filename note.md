@@ -31,3 +31,37 @@ Add a comment with what you found, then move it to Done if nothing is needed.
 If you recheck on 5 January, close it then, so it's fresh for the go/no-go.
 
 On 9 December, Rupert also mentioned that Google was forcing Redis maintenance. Redis isn't GKE, but it's worth a line on the ticket if you want to cover it.
+
+
+
+=====
+
+Don't paste the earlier comment, because it's no longer right. Your output looks healthy, but the bulletins page shows two High security issues that our version doesn't fix. That makes the ticket worth raising with Dan today, before the exclusion goes on.
+
+**What your output shows**
+- **Version:** the control plane and nodes are both on 1.36.6-gke.1146000, in the Regular channel.
+- **Support:** standard support ends on 9 August 2027, so we're fine there.
+- **Pending upgrades:** none. Both target versions are empty, and "paused" only means GKE is waiting for the 02:00 maintenance window.
+- **Recent upgrades:** GKE upgraded the control plane on 6 and 12 December and the nodes on 14 and 16 December. The node upgrades restart pods, which is exactly what the exclusion will stop.
+
+**What the bulletins show**
+- **Critical, GCP-2026-094:** already fixed. Our version is on the patched list.
+- **High, GCP-2026-095 (control plane):** fixed in 1.36.7-gke.1045000 and later, which is newer than ours. The exclusion still allows control plane patches, and on our regional cluster those don't restart the pods. So GKE should apply this one on its own, even during the test.
+- **High, GCP-2026-088 (node kernel crash from crafted network traffic):** fixed in 1.36.6-gke.1189000 and later. This needs a node upgrade, which the exclusion will block until 1 February, and which restarts the pods.
+- **High, GCP-2026-097:** this isn't fixed by a version. It needs `container.clusters.update` permissions, which only our team has. There's an optional check we could turn on later.
+
+So the real decision is whether to upgrade the nodes before the exclusion starts, ideally today with Dan's apply and before the load test, or to accept the risk until February. The risk is lower because the nodes are private, but it's a High bulletin, so it should be Dan's call. Upgrading would restart the two vector store pods one at a time.
+
+To see which patched versions are available in our channel, run this on the Jamf machine. It's read-only:
+
+```
+gcloud container get-server-config --region=europe-west2 --project=ons-survey-assist-preprod --flatten=channels --filter="channels.channel=REGULAR" --format="yaml(channels.defaultVersion,channels.validVersions)"
+```
+
+Written for: Dan, on Teams.
+
+> Hi Dan, I've checked preprod GKE for the maintenance ticket. Two High security bulletins need a newer version than ours. The control plane one should patch itself, but the node one (GCP-2026-088) needs a node upgrade, which the exclusion will block until February. Do you want to upgrade the nodes today, before the apply and the load test, or accept the risk until after the public test?
+
+Written for: the team, as a comment on the Jira ticket. Keep the ticket open until Dan decides.
+
+> Checked preprod GKE on 17 December. It's on 1.36.6-gke.1146000 in the Regular channel, with standard support until 9 August 2027 and no upgrade waiting. The Critical bulletin GCP-2026-094 is already fixed in this version. Two High bulletins need newer versions: GCP-2026-095 (control plane, should be patched by GKE automatically) and GCP-2026-088 (nodes, blocked by the SA-1072 exclusion until 1 February). Asked Dan whether to upgrade the nodes before the exclusion starts.
