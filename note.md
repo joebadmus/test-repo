@@ -65,3 +65,21 @@ Written for: Dan, on Teams.
 Written for: the team, as a comment on the Jira ticket. Keep the ticket open until Dan decides.
 
 > Checked preprod GKE on 17 December. It's on 1.36.6-gke.1146000 in the Regular channel, with standard support until 9 August 2027 and no upgrade waiting. The Critical bulletin GCP-2026-094 is already fixed in this version. Two High bulletins need newer versions: GCP-2026-095 (control plane, should be patched by GKE automatically) and GCP-2026-088 (nodes, blocked by the SA-1072 exclusion until 1 February). Asked Dan whether to upgrade the nodes before the exclusion starts.
+
+====
+That's useful. The node fix is available now, but the control plane fix isn't in our channel yet.
+
+- **Node issue (GCP-2026-088):** fixed in 1.36.6-gke.1189000 and later. 1.36.6-gke.1258000 is available in Regular. It's a patch on the same minor version, so it's a small upgrade.
+- **Control plane issue (GCP-2026-095):** needs 1.36.7-gke.1045000 or later, which isn't in Regular yet. Nobody can do anything about it today. GKE should apply it once it's released, and the exclusion allows that.
+
+There's a timing catch for the node fix. On Autopilot, the nodes follow the control plane in the 02:00 maintenance window, but the exclusion blocks node upgrades from midnight tonight once Dan applies it. So if Dan wants this patch, he'd need to upgrade the control plane today and push the exclusion's start back a day or two so the nodes can follow. Either way it restarts the two vector store pods, one at a time, before the load test rather than during it.
+
+This is Dan's call, and the upgrade is a change to preprod, so it shouldn't come from you on the Jamf machine.
+
+Written for: Dan, on Teams.
+
+> Hi Dan, I've checked preprod GKE. A node security fix (GCP-2026-088, High) is available as 1.36.6-gke.1258000, but the exclusion would block it until February. Do you want to upgrade before the exclusion starts, which might mean moving its start back a day or two, or leave it until after the public test?
+
+Written for: the team, as a comment on the Jira ticket.
+
+> Checked preprod GKE on 17 December. It's on 1.36.6-gke.1146000 in the Regular channel, with standard support until 9 August 2027. GCP-2026-094 (Critical) is already fixed. GCP-2026-088 (High, nodes) is fixed in 1.36.6-gke.1258000, which is available, but the SA-1072 exclusion would block it until 1 February. Asked Dan whether to upgrade first. GCP-2026-095 (High, control plane) needs 1.36.7, not yet in Regular. GKE should apply it once it's released, as the exclusion allows control plane patches.
