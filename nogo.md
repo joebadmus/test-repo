@@ -31,3 +31,7 @@ If both show the new values, the apply has run, since everything went out togeth
 For the meeting, you can say: all infra PRs are merged, the preprod apply is going in today, and the load test date is still to be agreed with Geoff. On the go/no-go page, the load testing and end-to-end testing items are the ones Rosanna said were missing.
 
 Want me to draft a short message asking Dan when the preprod apply is going in today?
+
+
+====
+Checked preprod GKE (1.36.6-gke.1146000, Regular channel). The critical bulletin is already patched, and the control plane fix will apply automatically during the exclusion. A High node fix (GCP-2026-088) needs 1.36.6-gke.1258000, which the exclusion blocks until 1 Feb. To avoid changes before the public test, we'll leave the node patch until after the test and pick it up when the exclusion is removed.
