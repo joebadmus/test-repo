@@ -36,8 +36,22 @@ After that, preprod is ready for the load test. The only checks left are January
 
 
 ====
+
+Wait until both pods show Running 1/1 with 0 restarts. The old pod gets replaced too, because the pod settings changed, so give it a minute or two. Then run the rest of the checks:
+
+```
 kubectl get hpa,pods -n vector-store
 kubectl get hpa sayt-vector-store-hpa -n vector-store -o jsonpath='{.spec.behavior.scaleDown.stabilizationWindowSeconds}{"\n"}'
 kubectl get deploy sayt-vector-store -n vector-store -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.containers[0].imagePullPolicy}{"\n"}{.spec.template.spec.terminationGracePeriodSeconds}{"\n"}{.spec.template.spec.containers[0].lifecycle.preStop}{"\n"}{.spec.template.spec.containers[0].startupProbe.failureThreshold}{"\n"}'
 kubectl get backendconfig -n vector-store -o jsonpath='{range .items[*]}{.metadata.name}: {.spec.connectionDraining.drainingTimeoutSec}{"\n"}{end}'
 helm list -n vector-store
+```
+
+You should see:
+- 2 pods Running 1/1 with 0 restarts
+- `300`
+- args ending in `--timeout-keep-alive 620`, then `Always`, `45`, a 20-second sleep and `10`
+- `sayt-vector-store-backend-config: 30`
+- chart `0.2.2`, revision 2
+
+Then do a quick search in preprod, and set gcloud back to sandbox. Send me the output and I'll tick the trackers and fill in SA-1279.
