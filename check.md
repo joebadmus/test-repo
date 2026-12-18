@@ -33,3 +33,11 @@ One permission catch: `02-deploy.sh` with no version builds the chart and pushes
 - Do a quick smoke test: log in and do a search in preprod.
 
 After that, preprod is ready for the load test. The only checks left are January ones: the UK only spot check and the login code expiry.
+
+
+====
+kubectl get hpa,pods -n vector-store
+kubectl get hpa sayt-vector-store-hpa -n vector-store -o jsonpath='{.spec.behavior.scaleDown.stabilizationWindowSeconds}{"\n"}'
+kubectl get deploy sayt-vector-store -n vector-store -o jsonpath='{.spec.template.spec.containers[0].args}{"\n"}{.spec.template.spec.containers[0].imagePullPolicy}{"\n"}{.spec.template.spec.terminationGracePeriodSeconds}{"\n"}{.spec.template.spec.containers[0].lifecycle.preStop}{"\n"}{.spec.template.spec.containers[0].startupProbe.failureThreshold}{"\n"}'
+kubectl get backendconfig -n vector-store -o jsonpath='{range .items[*]}{.metadata.name}: {.spec.connectionDraining.drainingTimeoutSec}{"\n"}{end}'
+helm list -n vector-store
