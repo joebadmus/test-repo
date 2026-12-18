@@ -35,3 +35,32 @@ Want me to draft a short message asking Dan when the preprod apply is going in t
 
 ====
 Checked preprod GKE (1.36.6-gke.1146000, Regular channel). The critical bulletin is already patched, and the control plane fix will apply automatically during the exclusion. A High node fix (GCP-2026-088) needs 1.36.6-gke.1258000, which the exclusion blocks until 1 Feb. To avoid changes before the public test, we'll leave the node patch until after the test and pick it up when the exclusion is removed.
+=====
+
+Two more things are worth checking.
+
+**1. The vector store Helm deploy.** The Terraform apply doesn't cover the 2 pods or the startup fix. Those only land with the Helm deploy. Run the SA-1279 checks; they're read-only (get-credentials only updates your local kubeconfig):
+
+```
+P=ons-survey-assist-preprod
+gcloud container clusters get-credentials ons-survey-assist-preprod-cluster --region=europe-west2 --project=$P --dns-endpoint
+kubectl get hpa,pods -n vector-store
+helm list -n vector-store
+```
+
+- HPA showing 2 / 2 with 2 pods running means the Helm deploy is done.
+- 1 / 2 means it hasn't happened yet. Ask Dan whether he's doing it or wants to do it with you.
+
+**2. Cloud Run sizes and the gateway**, which come straight from the apply:
+
+```
+for s in sayt-ui survey-assist-api firestore-otp-api; do echo "== $s"; gcloud run services describe $s --region=europe-west2 --project=$P --format='value(spec.template.metadata.annotations."autoscaling.knative.dev/minScale", spec.template.metadata.annotations."autoscaling.knative.dev/maxScale", spec.template.spec.containerConcurrency)'; done
+gcloud api-gateway gateways describe survey-assist-api-gw --location=europe-west2 --project=$P --format="value(apiConfig)"
+```
+
+- Expect sayt-ui `2 2 40`, the API `10 10 3`, and OTP `5 5 3`.
+- The gateway config should no longer end in `config-v1`. If it still does, the gateway changes didn't go in, and Dan needs to know. I've assumed `europe-west2` for the gateway location; if that errors, try `global`.
+
+Send me the output and I'll tick the trackers and fill in SA-1279.
+
+One thing from yesterday's go/no-go: load testing was marked green, but the final preprod run is still listed as outstanding. That run is what the Helm deploy is for, so it's worth getting it done before the 6 Jan meeting.
